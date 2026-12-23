@@ -1,0 +1,65 @@
+plugins {
+    id 'java'
+    id 'com.gradleup.shadow' version '9.6.1'
+}
+
+group = 'com.yunshu'
+version = '1.4.0'
+description = 'Serves server world map regions to clients running MapSyncer for Xaero\'s World Map'
+
+repositories {
+    maven {
+        name = 'spigot-snapshots'
+        url = uri('https://hub.spigotmc.org/nexus/content/repositories/snapshots/')
+    }
+    maven {
+        name = 'papermc'
+        url = uri('https://repo.papermc.io/repository/maven-public/')
+    }
+    mavenCentral()
+}
+
+dependencies {
+    // Compile against the Spigot/Bukkit API of the oldest supported line (1.20.1, Java 17).
+    // Only standard Bukkit/Spigot API is used, so the resulting jar runs on Paper, Spigot and
+    // their forks for 1.20.x, 1.21.x and 26.x. Paper-only APIs (TPS/MSPT) are called via
+    // reflection with safe fallbacks.
+    compileOnly 'org.spigotmc:spigot-api:1.20.1-R0.1-SNAPSHOT'
+
+    // LZ4 block decompression for Minecraft 1.21.2+ .mca chunk data (compression type 4).
+    implementation 'org.lz4:lz4-java:1.8.0'
+    compileOnly 'org.jetbrains:annotations:24.1.0'
+
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// Java 17 bytecode runs on Java 17 (1.20.x), Java 21 (1.21.x) and Java 25 (26.x).
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+test {
+    useJUnit()
+    testLogging {
+        events 'passed', 'failed', 'skipped'
+        exceptionFormat = 'full'
+    }
+}
+
+shadowJar {
+    archiveBaseName.set('XaeroMapSync')
+    archiveClassifier.set('')
+    archiveVersion.set(project.version)
+    configurations = [project.configurations.runtimeClasspath]
+    exclude 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
+    exclude 'META-INF/versions/9/module-info.class'
+    mergeServiceFiles()
+}
+
+build.dependsOn tasks.shadowJar

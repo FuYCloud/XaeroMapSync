@@ -1,0 +1,94 @@
+# XaeroMapSync - sends server map regions to clients running the MapSyncer mod
+# (https://github.com/RuoChennn/MapSyncer-for-XaeroWorldmap). The protocol is MapSyncer v1.0.5.
+
+# Name sent to clients so they can reuse one Xaero map folder when the server is
+# reached under several addresses/IPs. Leave empty to let the client auto-detect.
+server-name: ""
+
+# Xaero server world id. 0 = read <world>/xaeromap.txt when present (Xaero's own id),
+# otherwise fall back to 0. Clients prefer the mw$ folder Xaero already created,
+# so the default works without Xaero installed on the server.
+world-id: 0
+
+# Cache directory, relative to the plugin data folder.
+# Layout: <cache-dir>/<xaero-dimension>/<regionX>_<regionZ>.zip
+cache-dir: server_map_cache
+
+# ---- player-centred expansion (default behaviour) ----
+# Each sync converts & sends the nearest not-yet-rendered region files around the player
+# (existing .mca files only; chunks are never generated). The client re-syncs periodically
+# (update-mode TICK); every sync advances outward to the next nearest batch, so the map grows
+# ring by ring around the player until every server region has been rendered on the client.
+on-demand: true
+
+# Optional hard cap: maximum number of regions away from the player that one sync may touch
+# (0 = no cap, keep expanding until everything is rendered). A region is 32x32 chunks
+# (512x512 blocks). For a first, quick look set 2; leave 0 for the full world.
+sync-radius-regions: 0
+
+# Maximum regions converted/sent in ONE sync (the expansion batch). Small batches keep CPU,
+# disk and client work bounded; the next periodic sync continues where this one stopped.
+# Example: 8 regions per 60 s -> about 840 regions in under 2 hours while the server stays smooth.
+# Keep this modest: Xaero's World Map caches each loaded region asynchronously and can crash
+# ("cache not prepared") if a region is refreshed while its cache write is still queued.
+expansion-batch-regions: 8
+# Soft cap on region zip bytes sent in one sync (KiB); 0 = unlimited by bytes. Checked after
+# each region, so a single region is never split or dropped. Protects the client and the link.
+expansion-batch-kib: 2048
+
+# ---- background generation run (/xms generate or startup) ----
+# This is the separate explicit/pre-generation path, not needed for normal map expansion.
+auto-generate: false
+# Only convert regions within this many regions of the world centre (0 = every region file).
+# Applies to auto-generate and /xms generate; not to player-centred sync expansion.
+max-region-radius: 2
+
+# ---- adaptive speed (server + client) ----
+# Server load (checked before every conversion, using the server's 1-minute TPS and average
+# tick time):
+#   FAST   TPS >= 19.5 and MSPT <= 35ms  -> max-concurrent-conversions, no rest delay
+#   NORMAL TPS >= 18.0 and MSPT <= 50ms  -> about half the concurrency, 100 ms rest per region
+#   SLOW   TPS >= 15.0 and MSPT <= 80ms  -> 1 conversion at a time, 500 ms rest per region
+#   PAUSED otherwise                     -> 1 conversion at a time, 1500 ms rest per region
+# Client/network (measured while sending: the client acknowledges each response packet after it
+# has written the region, so its ack round-trip includes client main-thread lag):
+#   RTT > 800 ms -> send rate halves (down to 256 KiB/s) and, after 2 regions, the current batch
+#                   stops early (the rest is picked up by the next periodic sync);
+#   RTT < 150 ms -> send rate rises by 25% up to sync-speed-limit-kbps.
+adaptive-throttle: true
+
+# Maximum parallel region conversions (fastest level): each region is 32x32 chunks and may be
+# 10+ MB on a pre-generated world; keep this low on busy servers.
+max-concurrent-conversions: 2
+
+# Which Bukkit worlds to serve: "*" for all worlds, or world names (world, world_nether, ...).
+worlds:
+  - "*"
+
+# ---- network ----
+# Maximum approximate bytes of region data in one sync_response packet.
+# Keep <= 262144. A single region is also split into 28000-byte protocol parts.
+max-packet-size: 262144
+# Initial/cap bandwidth limit per player in KiB/s for region data. 0 = start/cap at 8192 KiB/s.
+sync-speed-limit-kbps: 1024
+# Use the MapSyncer region_ack flow control (client advertises it automatically).
+# Keep true: it is what lets the server measure client latency and slow down when needed.
+use-region-ack: true
+# Seconds to wait for a client acknowledgement before aborting a sync.
+ack-timeout-seconds: 30
+
+# ---- server_installed / auto sync policy ----
+# TICK: client re-syncs periodically while online (incremental-update-interval-ticks) and also
+#       performs a join auto-sync; each periodic sync pulls the next expansion batch.
+# SCHEDULED: compares its last sync time with the server's last-generation-time on join only.
+# DISABLED: no automatic sync.
+update-mode: TICK
+auto-sync-interval-minutes: 5
+incremental-update-interval-ticks: 1200
+# Minimum seconds between two sends of the SAME already-synced region when its source .mca
+# changes again (0 = no cooldown). Prevents frequent region updates from racing Xaero's
+# asynchronous region cache writes on the client. First-time sends and old-map repairs are
+# not delayed.
+incremental-update-cooldown-seconds: 300
+# Version string sent to clients.
+server-version: "1.4.0"

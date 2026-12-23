@@ -1,0 +1,26 @@
+# Gradle
+.gradle/
+build/
+out/
+
+# IDEs
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+.settings/
+.classpath
+.project
+
+# Local test servers / worlds / logs
+run/
+testserver/
+testservers/
+logs/
+*.log
+*.tmp
+
+# OS
+.DS_Store
+Thumbs.db

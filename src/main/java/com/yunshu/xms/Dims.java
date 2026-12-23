@@ -1,0 +1,155 @@
+package com.yunshu.xms;
+
+import com.mapsyncer.mca.DimensionTypeInfo;
+import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
+import org.bukkit.World;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+/** World / dimension helpers: Xaero folder names, 26.x region paths, dimension type info. */
+public final class Dims
+{
+    private Dims() {}
+
+    /** Xaero's world map directory name for a dimension, e.g. null, DIM-1, DIM1, ns$path. */
+    public static String xaeroDir(World world)
+    {
+        NamespacedKey key = world.getKey();
+        String ns = key.getNamespace();
+        String path = key.getKey();
+        if ("minecraft".equals(ns))
+        {
+            if ("overworld".equals(path)) return "null";
+            if ("the_nether".equals(path)) return "DIM-1";
+            if ("the_end".equals(path)) return "DIM1";
+        }
+        return ns + "$" + path;
+    }
+
+    public static String serverDimensionId(World world)
+    {
+        return world.getKey().toString();
+    }
+
+    public static boolean safeXaeroFolder(String name)
+    {
+        if (name == null || name.isEmpty() || name.length() > 200) return false;
+        if (name.equals(".") || name.equals("..")) return false;
+        for (int i = 0; i < name.length(); i++)
+        {
+            char c = name.charAt(i);
+            if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' || c < 0x20)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    public static DimensionTypeInfo typeInfo(World world)
+    {
+        int minY = world.getMinHeight();
+        int maxY = world.getMaxHeight();
+        int height = Math.max(16, maxY - minY);
+        int logicalHeight = world.getLogicalHeight();
+        if (logicalHeight <= 0 || logicalHeight > height) logicalHeight = height;
+        return new DimensionTypeInfo(world.hasSkyLight(), world.hasCeiling(), minY, height, logicalHeight);
+    }
+
+    /**
+     * Find the directory that holds vanilla region files for a Bukkit world.
+     * 26.x stores every dimension under {@code <world>/dimensions/<namespace>/<path>/region}.
+     * Older layouts ({@code <world>/region}, {@code <world>/DIM-1/region}) are kept as fallbacks.
+     */
+    public static Path regionDir(World world)
+    {
+        List<Path> candidates = new ArrayList<>();
+
+        NamespacedKey key = world.getKey();
+        Path worldFolder;
+        try
+        {
+            worldFolder = world.getWorldFolder().toPath();
+        }
+        catch (Throwable ignored)
+        {
+            worldFolder = null;
+        }
+
+        if (worldFolder != null)
+        {
+            candidates.add(worldFolder.resolve("region"));
+            candidates.add(worldFolder.resolve("dimensions").resolve(key.getNamespace()).resolve(key.getKey()).resolve("region"));
+        }
+
+        // Every dimension of the default world lives in the primary world folder on 26.x.
+        List<World> worlds = Bukkit.getWorlds();
+        if (!worlds.isEmpty())
+        {
+            Path primary = worlds.get(0).getWorldFolder().toPath();
+            candidates.add(primary.resolve("dimensions").resolve(key.getNamespace()).resolve(key.getKey()).resolve("region"));
+            if ("minecraft:the_nether".equals(key.toString()))
+            {
+                candidates.add(primary.resolve("DIM-1").resolve("region"));
+            }
+            else if ("minecraft:the_end".equals(key.toString()))
+            {
+                candidates.add(primary.resolve("DIM1").resolve("region"));
+            }
+        }
+
+        Set<Path> seen = new LinkedHashSet<>();
+        for (Path candidate : candidates)
+        {
+            if (candidate == null) continue;
+            Path normalized = candidate.toAbsolutePath().normalize();
+            if (!seen.add(normalized)) continue;
+            if (Files.isDirectory(normalized)) return normalized;
+        }
+        return null;
+    }
+
+    /**
+     * Xaero server world id: config override if non-zero, else the {@code id:<n>} line of
+     * {@code <world>/xaeromap.txt} (written by Xaero's server-side mod), else 0.
+     * Clients prefer the mw$ folder Xaero created itself, so 0 is a safe fallback.
+     */
+    public static int readWorldId(int configured)
+    {
+        if (configured != 0) return configured;
+
+        List<World> worlds = Bukkit.getWorlds();
+        if (worlds.isEmpty()) return 0;
+        Path file = worlds.get(0).getWorldFolder().toPath().resolve("xaeromap.txt");
+        if (!Files.isRegularFile(file)) return 0;
+        try
+        {
+            for (String line : Files.readAllLines(file, StandardCharsets.UTF_8))
+            {
+                int idx = line.indexOf(':');
+                if (idx <= 0) continue;
+                if (!line.substring(0, idx).trim().equalsIgnoreCase("id")) continue;
+                try
+                {
+                    return Integer.parseInt(line.substring(idx + 1).trim());
+                }
+                catch (NumberFormatException ignored)
+                {
+                    return 0;
+                }
+            }
+        }
+        catch (IOException ignored)
+        {
+        }
+        return 0;
+    }
+}

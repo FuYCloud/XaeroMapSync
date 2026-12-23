@@ -1,0 +1,41 @@
+# 更新日志
+
+## 1.4.0
+
+- **多版本服务端兼容**：改用 Spigot API 1.20.1 编译并生成 Java 17 字节码（`options.release = 17`），单个 jar 面向 Paper/Spigot 1.20.x、1.21.x、26.x；`api-version` 声明为 `1.20`。
+- Paper 专属的 TPS/MSPT 接口改为反射读取，Spigot 等无该接口时按健康（FAST）处理，不再直接依赖 Paper API。
+- 新增 1.20.1 及更早版本中的 `grass`（矮草方块 ID）分类规则（与 1.20.3+ 的 `short_grass` 同义，视为不可见）。
+- 构建脚本移除本机路径依赖，改为从 Spigot/PaperMC/Maven Central 解析依赖，并加入 Gradle wrapper。
+- 仓库补充 README、LICENSE（LGPL-3.0-only）、NOTICE 与构建说明；新增缺陷/版本兼容说明。
+- 服务端实测（Paper，客户端真机仅在 26.4.1 验证）：1.20.1（JDK 17）、1.21.1、1.21.11（JDK 21）、26.4.1（JDK 25）均可加载并完成真实区域转换（每版本 4–6 个区域，0 失败）。
+
+## 1.3.2
+
+- 同一区域的增量更新冷却（`incremental-update-cooldown-seconds`，默认 300 秒）：已发送过的区域在冷却期内不会因源 `.mca` 变化而立刻重发；首次发送与旧区域修复不受影响。
+- 默认批大小回退为每次同步 8 个区域 / 2048 KiB，降低客户端 Xaero 区域缓存写入竞争概率（缓解 `Trying to save cache for a region with cache not prepared` 崩溃）。
+
+## 1.3.1
+
+- 旧污染区域修复从“按旧文件 hash 匹配”升级为“按区域坐标强制修复”（`legacy-regions.txt`）：凡旧转换器转换过的区域，只要客户端 hash 与当前缓存不同就重发修正版，覆盖被 Xaero 本地重存为 8.8 或更早版本缓存的情况。
+- 分类修正：`packed_ice` 按表面方块处理；`tall_seagrass` 按不可见方块处理。
+- 群系采样高度改为该列最高方块高度（`topBlockY`），对齐原生 Xaero 的 `topH` 采样。
+- 默认批大小 8 → 16 区域 / 2048 → 4096 KiB（1.3.2 已回退为 8 / 2048）。
+
+## 1.3.0
+
+- 重写方块分类（`BukkitBlockLookup`）：纯名称规则对齐 MapSyncer 参考解析器，修正树冠纯色无细节、村庄建筑丢失等问题。
+- 源时间戳改为源 `.mca` 文件的修改时间；旧转换器 hash 强制重发。
+- 区域格式 6.8（MapSyncer 转换核心输出，Xaero World Map 1.40.11+ 兼容读取）。
+
+## 1.2.0
+
+- 以玩家位置为中心的由近及远扩张：每次同步只处理最近的未渲染区域批次，逐圈向外直到服务器已有区域全部发送。
+- 按需转换（`on-demand`）、TPS/MSPT 四档自适应节流、`region_ack` RTT 自适应限速、TICK 周期同步。
+
+## 1.1.0
+
+- 后台多线程转换队列与优先队列、自适应节流、`region_ack` 流量控制与心跳保持。
+
+## 1.0.0
+
+- 首个版本：读取 `.mca` 转换 Xaero 区域 zip，按 MapSyncer v1.0.5 协议通过 Bukkit 插件消息发送。

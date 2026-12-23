@@ -1,0 +1,30 @@
+XaeroMapSync
+============
+
+This project includes and adapts source code from:
+
+  MapSyncer-for-XaeroWorldmap
+  https://github.com/RuoChennn/MapSyncer-for-XaeroWorldmap
+  Copyright (c) RuoChennn and contributors
+  License: LGPL-3.0-only (as listed on the upstream Modrinth project page);
+           the upstream README.md text states GPL-3.0.
+
+Adapted / copied parts (LGPL-3.0-only, see LICENSE and COPYING in this repository):
+
+  src/main/java/com/mapsyncer/**            conversion core (MCA parsing, NBT, Xaero writer,
+                                            block property lookup, biome filling, hashing, etc.),
+                                            copied from upstream libs/core and adapted for this
+                                            Bukkit plugin (pure name-based block rules, topBlockY
+                                            biome sampling, and standalone helpers).
+  src/test/java/com/mapsyncer/**            protocol payload/codec test helpers copied from
+                                            upstream tests/interop sources, used to verify
+                                            wire compatibility with MapSyncer clients.
+  src/test/java/net/minecraft/network/      minimal FriendlyByteBuf test double matching the
+                                            upstream client codec expectations.
+  src/test/resources/r.0.0.mca              test region fixture.
+
+All other source files under src/main/java/com/yunshu/ are original XaeroMapSync code,
+published under LGPL-3.0-only as well.
+
+The MapSyncer client mod itself is not bundled in this repository and is distributed by its
+authors under their own license.
