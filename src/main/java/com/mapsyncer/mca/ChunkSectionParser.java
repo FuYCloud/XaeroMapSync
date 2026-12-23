@@ -224,6 +224,7 @@ public class ChunkSectionParser {
      * @param biomePalette 生物群系名称列表（如 ["minecraft:plains", ...]）
      * @param biomeData 位压缩的生物群系索引数据
      * @param biomeBitsPerEntry 每个生物群系索引的位数
+     * @param biomeBlockResolution 是否为 26.4+ 的 16x16x16 方块级 biomes（而非旧版 4x4x4 quart）
      * @param blockLight 方块光照数组（2048字节）
      * @param skyLight 天空光照数组（2048字节）
      */
@@ -236,6 +237,7 @@ public class ChunkSectionParser {
         List<String> biomePalette,          // 生物群系名称列表 ["minecraft:plains", ...]
         long[] biomeData,                   // 位压缩的生物群系索引数据
         int biomeBitsPerEntry,              // 每个生物群系索引的位数
+        boolean biomeBlockResolution,       // true: 16x16x16 方块级（4096项）；false: 4x4x4 quart（64项）
         byte[] blockLight,                  // 预解码的方块光照 (4096字节，预热使用)
         byte[] skyLight,                    // 预解码的天空光照 (4096字节，预热使用)
         int blockUVal,                      // floor(64 / blockBitsPerEntry)，预计算
@@ -287,6 +289,7 @@ public class ChunkSectionParser {
         List<String> biomePalette = new ArrayList<>();
         long[] biomeData = null;
         int biomeBitsPerEntry = 0;
+        boolean biomeBlockResolution = false;
 
         if (sectionTag.contains("biomes", Tag.TAG_COMPOUND)) {
             Tag.Compound biomes = sectionTag.getCompound("biomes");
@@ -307,8 +310,14 @@ public class ChunkSectionParser {
                 biomeData = biomes.getLongArray("data");
             }
 
-            // 计算bitsPerEntry - biome使用64个voxel（4x4x4），不是4096
+            // 计算bitsPerEntry（旧版 4x4x4 quart 或 26.4+ 16x16x16 方块级，稍后按 data 长度判定）
             biomeBitsPerEntry = calculateBiomeBitsPerEntry(biomePalette.size(), biomeData);
+        }
+        if (biomePalette.size() > 1 && biomeData != null && biomeBitsPerEntry > 0) {
+            // 旧版（1.20.x/1.21.x）的 section biomes 是 4x4x4 quart（64 项，data 长度约等于 bits）；
+            // 26.4 起 section biomes 改为 16x16x16 方块级（4096 项，data 长度为 bits * 64）。
+            long blockResolutionLongs = (4096L * biomeBitsPerEntry + 63) / 64;
+            biomeBlockResolution = biomeData.length >= blockResolutionLongs;
         }
 
         // 解析并预解码光照数据（只保留 decoded 4096-byte 版本，不保留 raw nibble 2048-byte）
@@ -345,7 +354,7 @@ public class ChunkSectionParser {
 
         return new SectionData(
             sectionY, blockPalette, blockNames, blockData, blockBitsPerEntry,
-            biomePalette, biomeData, biomeBitsPerEntry,
+            biomePalette, biomeData, biomeBitsPerEntry, biomeBlockResolution,
             decodedBlockLight, decodedSkyLight,
             blockUVal, blockMask
         );
@@ -590,7 +599,18 @@ public class ChunkSectionParser {
             return null;
         }
 
-        // 标准计算：voxelIndex = (y/4)*16 + (z/4)*4 + (x/4)
+        // 26.4+：biomes 为 16x16x16 方块级数据，索引 (y<<4 | z)<<4 | x（与 Xaero 的
+        // WorldDataReader/SectionBiomeData 一致）；旧版才是 4x4x4 quart 索引。
+        if (section.biomeBlockResolution()) {
+            int blockIndex = (y << 4 | z) << 4 | x;
+            int paletteIndex = readBitsFromArray(section.biomeData, blockIndex, section.biomeBitsPerEntry);
+            if (paletteIndex < 0 || paletteIndex >= section.biomePalette.size()) {
+                return null;
+            }
+            return section.biomePalette.get(paletteIndex);
+        }
+
+        // 旧版 4x4x4 quart：voxelIndex = (y/4)*16 + (z/4)*4 + (x/4)
         int voxelY = y >> 2;
         int voxelZ = z >> 2;
         int voxelX = x >> 2;

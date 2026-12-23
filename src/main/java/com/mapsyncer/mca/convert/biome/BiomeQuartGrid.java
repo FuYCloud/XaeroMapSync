@@ -6,6 +6,7 @@ import java.util.List;
 
 /**
  * 预计算的 chunk 内 quart（4×4×4）biome 体素表，将 fill 阶段查表降为 O(1)。
+ * 26.4+ 的方块级（16×16×16）biomes 不写入此表，由解析器直接按方块坐标读取。
  */
 public final class BiomeQuartGrid {
 
@@ -29,6 +30,11 @@ public final class BiomeQuartGrid {
         String[][] grids = new String[sectionLookup.length][];
         for (ChunkSectionParser.SectionData section : sections) {
             if (section == null || section.biomePalette().isEmpty()) {
+                continue;
+            }
+            // 26.4+ 为方块级 biomes（4096 项），不适用 quart 预计算网格；
+            // 留空让 BiomeQuartResolver 走 getBiomeAt 的方块级直接读取。
+            if (section.biomeBlockResolution()) {
                 continue;
             }
             int idx = section.sectionY() - minSectionY;
