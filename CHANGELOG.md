@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.4.1
+
+- **与 XaeroTracker 共存**：`world-id: 0` 自动模式现在优先读取已启用 XaeroTracker 的 `plugins/XaeroTracker/config.yml` 中的 `level-id`（当其 `should-send-level-id: true` 时），让 MapSyncer 下发的 `server_installed.worldId` 与 XaeroTracker 发给 Xaero 客户端的服务器 level ID 一致，避免两个插件指向不同的 `mw$<id>` 地图目录。也可用 `world-id: <id>` 手动指定。
+- 若 XaeroTracker 不可用或未发送 level-id，仍按原逻辑读取 `<world>/xaeromap.txt`，并新增读取服务器根目录 `<serverRoot>/xaeromap.txt`（Xaero Map Spigot / XaeroSupport 等同类工具的约定位置）。
+- 其余同步逻辑与 1.4.0 相同；版本号升至 1.4.1。
+
 ## 1.4.0
 
 - **多版本服务端兼容**：改用 Spigot API 1.20.1 编译并生成 Java 17 字节码（`options.release = 17`），单个 jar 面向 Paper/Spigot 1.20.x、1.21.x、26.x；`api-version` 声明为 `1.20`。

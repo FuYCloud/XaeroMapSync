@@ -5,9 +5,10 @@
 # reached under several addresses/IPs. Leave empty to let the client auto-detect.
 server-name: ""
 
-# Xaero server world id. 0 = read <world>/xaeromap.txt when present (Xaero's own id),
-# otherwise fall back to 0. Clients prefer the mw$ folder Xaero already created,
-# so the default works without Xaero installed on the server.
+# Xaero server world id. 0 = auto: use XaeroTracker's level-id when that plugin is enabled
+# and sending it, otherwise read <world>/xaeromap.txt, then <serverRoot>/xaeromap.txt
+# (Xaero Map Spigot / similar helpers), otherwise 0. Clients prefer the mw$ folder Xaero
+# already created, so the default works without Xaero installed on the server.
 world-id: 0
 
 # Cache directory, relative to the plugin data folder.
@@ -91,4 +92,4 @@ incremental-update-interval-ticks: 1200
 # not delayed.
 incremental-update-cooldown-seconds: 300
 # Version string sent to clients.
-server-version: "1.4.0"
+server-version: "1.4.1"

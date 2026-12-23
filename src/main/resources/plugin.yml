@@ -1,5 +1,5 @@
 name: XaeroMapSync
-version: '1.4.0'
+version: '1.4.1'
 main: com.yunshu.xms.XmsPlugin
 api-version: '1.20'
 description: Serves server world map regions to clients running MapSyncer for Xaero's World Map

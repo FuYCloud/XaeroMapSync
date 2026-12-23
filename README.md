@@ -125,7 +125,7 @@ Xaero's World Map / 小地图显示服务器地图
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `server-name` | `""` | 发送给客户端的服务端统一标识；客户端据此在同一 Xaero 地图目录下复用存档目录（多入口/多域名场景有用）。留空让客户端自动识别。 |
-| `world-id` | `0` | Xaero 服务端世界 ID；0 表示若存在 `<world>/xaeromap.txt` 则读取，否则回退 0。客户端优先使用已创建的 `mw$` 目录。 |
+| `world-id` | `0` | Xaero 服务端世界 ID。`0` 表示自动：若 XaeroTracker 已启用且正在发送 level ID，则使用它的 `level-id`；否则读取 `<world>/xaeromap.txt`，再读服务器根目录 `<serverRoot>/xaeromap.txt`（Xaero Map Spigot 等工具的约定位置），否则回退 `0`。非 0 时直接使用该值。客户端优先使用已创建的 `mw$` 目录。详见“与 XaeroTracker 共存”。 |
 | `cache-dir` | `server_map_cache` | 转换缓存目录，相对插件数据目录；布局 `<cache-dir>/<xaero维度>/<rx>_<rz>.zip`。 |
 | `on-demand` | `true` | 玩家同步时按需转换并发送附近区域（默认地图扩张方式）。 |
 | `sync-radius-regions` | `0` | 单次同步可选硬半径（以玩家所在 region 为中心的方形，单位 region，0=不限，持续扩张到所有区域）。 |
@@ -144,7 +144,13 @@ Xaero's World Map / 小地图显示服务器地图
 | `auto-sync-interval-minutes` | `5` | `SCHEDULED` 模式下客户端进服同步提示间隔（分钟）。 |
 | `incremental-update-interval-ticks` | `1200` | `TICK` 模式下客户端在线同步周期（ticks；1200 = 60 秒）。 |
 | `incremental-update-cooldown-seconds` | `300` | 同一区域两次增量发送的最小间隔（秒）；0=关闭。降低客户端 Xaero 缓存写入竞争概率；首次发送/旧图修复不受限。 |
-| `server-version` | 插件版本（`1.4.0`） | 通过 `server_installed` 发给客户端的版本字符串。 |
+| `server-version` | 插件版本（`1.4.1`） | 通过 `server_installed` 发给客户端的版本字符串。 |
+
+### 与 XaeroTracker / Xaero Map Spigot 等服务端支持插件共存
+
+- [XaeroTracker](https://github.com/inf-mc/XaeroTracker) 会把它的 `level-id` 作为 Xaero 服务器的 level ID 发给客户端（Xaero 需要它才能在多人游戏中显示同步玩家标记，并据此创建 `mw$<level-id>` 地图目录）。
+- 当本插件 `world-id: 0` 且检测到 XaeroTracker 已启用、`should-send-level-id: true` 时，会自动读取 `plugins/XaeroTracker/config.yml` 中的 `level-id` 作为 `server_installed.worldId`，使 MapSyncer 客户端写入的目录与 Xaero 正在使用的目录一致，避免“同步了地图但不显示”或重复目录。
+- 也可手动设置 `world-id: <相同数字>`。**同一时间只应有一个插件向 Xaero 发送 level ID**：若还安装了 Xaero Map Spigot、XaeroSupport 或使用 Leaves 内置的 `xaero-map-protocol`，请在其余插件之间只保留一个，或将 XaeroTracker 的 `should-send-level-id` 设为 `false` 并由对应插件提供 ID，同时把本插件的 `world-id` 设为同一个值。
 
 > 修改配置后可在服务器运行时执行 `/xms reload` 生效（`/xms reload` 会重新扫描世界目录；对新建世界特别有用）。
 
@@ -152,7 +158,7 @@ Xaero's World Map / 小地图显示服务器地图
 
 ## 实测记录（2026-12-22 ~ 2026-12-23）
 
-测试环境：独立 Paper 测试服（与新世界），插件 1.4.0（Spigot API 1.20.1 编译，Java 17 字节码），对应 JDK；通过 RCON 执行命令并检查日志与缓存输出。
+测试环境：独立 Paper 测试服（与新世界），插件 1.4.0（Spigot API 1.20.1 编译，Java 17 字节码），对应 JDK；通过 RCON 执行命令并检查日志与缓存输出。1.4.1 仅新增 `world-id` 自动对齐逻辑，同步/转换核心与 1.4.0 相同（已构建并通过 39 项单元测试，并在 Paper 26.4.1 与 XaeroTracker 联动验证）。
 
 | 服务端 | Java | 结果 |
 | --- | --- | --- |
