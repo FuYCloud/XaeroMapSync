@@ -165,9 +165,6 @@ public class ChunkDataParser {
         int yPos = chunkNbt.getInt("yPos");
         int chunkBottomY = yPos * 16;
 
-        // 解析高度图（传入维度高度范围）
-        int[][] heightmap = parseHeightmap(rootTag, chunkBottomY, worldHeightRange);
-
         // 解析sections
         List<ChunkSectionParser.SectionData> sections = new ArrayList<>();
         if (rootTag.contains("sections", Tag.TAG_LIST)) {
@@ -201,12 +198,95 @@ public class ChunkDataParser {
 
         BiomeQuartGrid biomeGrid = BiomeQuartGrid.build(sections, minSectionY, sectionLookup);
 
+        // 高度图必须反映实际方块：NBT 里的 Heightmaps 可能过期（例如用 WorldEdit 改了
+        // block_states 却没有重算 Heightmaps，WORLD_SURFACE 仍停留在旧的湖底高度），
+        // 直接信任它会让扫描从旧表面开始，漏掉其上的水/建筑。这里始终按 sections 的
+        // 实际方块重新计算高度图；只有完全没有 sections 的旧格式数据才回退到 NBT 高度图。
+        // 存储值为“最高非空气方块 Y + 1”（与原版 Heightmaps 语义一致）。
+        int[][] heightmap = sections.isEmpty()
+            ? parseHeightmapFromNbt(rootTag, chunkBottomY, worldHeightRange)
+            : computeHeightmapFromSections(sections, chunkBottomY);
+
         return new ChunkInfo(localX, localZ, yPos, chunkBottomY, status, heightmap, sections, minSectionY, sectionLookup, biomeGrid);
+    }
+
+    /**
+     * 按实际 section 方块重新计算高度图（优先于 NBT Heightmaps）。
+     *
+     * <p>sections 需按 sectionY 从高到低排序。每个 16x16 列取最高非空气方块，
+     * 高度图存储为该方块 Y + 1（第一格空气），与原版 WORLD_SURFACE 语义一致。</p>
+     *
+     * @param sections 已解析并按 Y 从高到低排序的 section 列表
+     * @param chunkBottomY chunk 最低 Y
+     * @return 16x16 高度图（世界绝对 Y）
+     */
+    private static int[][] computeHeightmapFromSections(List<ChunkSectionParser.SectionData> sections, int chunkBottomY)
+    {
+        int[][] heightmap = new int[16][16];
+        boolean[] found = new boolean[256];
+        for (int x = 0; x < 16; x++)
+        {
+            for (int z = 0; z < 16; z++)
+            {
+                heightmap[x][z] = chunkBottomY;
+            }
+        }
+
+        int remaining = 256;
+        for (ChunkSectionParser.SectionData section : sections)
+        {
+            if (remaining == 0) break;
+            int sectionBaseY = section.sectionY() * 16;
+            if (sectionBaseY + 15 < chunkBottomY) continue;
+            List<ChunkSectionParser.BlockState> palette = section.blockPalette();
+            if (palette == null || palette.isEmpty()) continue;
+
+            // 单一方块调色板：整段同一种方块，可一次性填充所有未找到表面的列
+            if (palette.size() == 1)
+            {
+                ChunkSectionParser.BlockState only = palette.get(0);
+                if (only.isAir()) continue;
+                int firstAirY = sectionBaseY + 16;
+                for (int x = 0; x < 16; x++)
+                {
+                    for (int z = 0; z < 16; z++)
+                    {
+                        int idx = x * 16 + z;
+                        if (found[idx]) continue;
+                        found[idx] = true;
+                        heightmap[x][z] = firstAirY;
+                        remaining--;
+                    }
+                }
+                continue;
+            }
+
+            for (int x = 0; x < 16; x++)
+            {
+                for (int z = 0; z < 16; z++)
+                {
+                    int idx = x * 16 + z;
+                    if (found[idx]) continue;
+                    for (int ly = 15; ly >= 0; ly--)
+                    {
+                        ChunkSectionParser.BlockState state = ChunkSectionParser.getBlockStateAt(section, x, ly, z);
+                        if (!state.isAir())
+                        {
+                            found[idx] = true;
+                            heightmap[x][z] = sectionBaseY + ly + 1;
+                            remaining--;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return heightmap;
     }
 
     
     /**
-     * 解析高度图数据
+     * 从 NBT 解析高度图数据（仅作为旧格式/无 sections 数据的回退）
      *
      * <p>支持多种格式:</p>
      * <ul>
@@ -222,7 +302,7 @@ public class ChunkDataParser {
      * @param worldHeightRange 维度高度范围（用于计算bitsPerHeight）
      * @return 16x16的高度图数组（存储世界绝对Y坐标）
      */
-    private static int[][] parseHeightmap(Tag.Compound rootTag, int chunkBottomY, int worldHeightRange) {
+    private static int[][] parseHeightmapFromNbt(Tag.Compound rootTag, int chunkBottomY, int worldHeightRange) {
         int[][] heightmap = new int[16][16];
 
         // 尝试新格式 Heightmaps

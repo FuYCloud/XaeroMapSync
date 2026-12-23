@@ -92,4 +92,4 @@ incremental-update-interval-ticks: 1200
 # not delayed.
 incremental-update-cooldown-seconds: 300
 # Version string sent to clients.
-server-version: "1.4.1"
+server-version: "1.4.2"

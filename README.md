@@ -39,6 +39,7 @@ Xaero's World Map / 小地图显示服务器地图
 - **自适应节流**：转换线程根据服务器 TPS/MSPT 在 FAST / NORMAL / SLOW / PAUSED 间切换；发送线程根据客户端 `region_ack` 往返延迟自动加速/减速，高延迟时提前结束本批。
 - **增量更新**：源 `.mca` 文件时间更新时重新转换并重发；同一区域在冷却期内不反复重发。
 - **旧图修复**：旧版本转换器（1.3.0 之前）污染过的区域按坐标记录，只要客户端 hash 不同就强制重发修正版（即使本地缓存较新或被 Xaero 重存过）。
+- **高度图兜底**：转换器按实际 `sections` 方块重新计算每列高度（不再信任可能过期的 NBT `Heightmaps.WORLD_SURFACE`），因此用 WorldEdit 等工具改过方块、但未同步重算高度图的区域（如填湖后水高于旧湖底高度）也能正确渲染水面与建筑。
 
 ---
 
@@ -144,7 +145,7 @@ Xaero's World Map / 小地图显示服务器地图
 | `auto-sync-interval-minutes` | `5` | `SCHEDULED` 模式下客户端进服同步提示间隔（分钟）。 |
 | `incremental-update-interval-ticks` | `1200` | `TICK` 模式下客户端在线同步周期（ticks；1200 = 60 秒）。 |
 | `incremental-update-cooldown-seconds` | `300` | 同一区域两次增量发送的最小间隔（秒）；0=关闭。降低客户端 Xaero 缓存写入竞争概率；首次发送/旧图修复不受限。 |
-| `server-version` | 插件版本（`1.4.1`） | 通过 `server_installed` 发给客户端的版本字符串。 |
+| `server-version` | 插件版本（`1.4.2`） | 通过 `server_installed` 发给客户端的版本字符串。 |
 
 ### 与 XaeroTracker / Xaero Map Spigot 等服务端支持插件共存
 
@@ -158,7 +159,7 @@ Xaero's World Map / 小地图显示服务器地图
 
 ## 实测记录（2026-12-22 ~ 2026-12-23）
 
-测试环境：独立 Paper 测试服（与新世界），插件 1.4.0（Spigot API 1.20.1 编译，Java 17 字节码），对应 JDK；通过 RCON 执行命令并检查日志与缓存输出。1.4.1 仅新增 `world-id` 自动对齐逻辑，同步/转换核心与 1.4.0 相同（已构建并通过 39 项单元测试，并在 Paper 26.4.1 与 XaeroTracker 联动验证）。
+测试环境：独立 Paper 测试服（与新世界），插件 1.4.0（Spigot API 1.20.1 编译，Java 17 字节码），对应 JDK；通过 RCON 执行命令并检查日志与缓存输出。1.4.1 仅新增 `world-id` 自动对齐逻辑；1.4.2 修复 NBT 高度图过期时的扫描起点问题（改为按实际 `sections` 重算高度图），已构建并通过 41 项单元测试。
 
 | 服务端 | Java | 结果 |
 | --- | --- | --- |
@@ -179,16 +180,17 @@ Xaero's World Map / 小地图显示服务器地图
 
 ```bash
 ./gradlew build          # Windows: gradlew.bat build
-./gradlew test           # 运行 39 项测试
+./gradlew test           # 运行 41 项测试
 ```
 
 - 产物：`build/libs/XaeroMapSync-<version>.jar`（shadow 打包，内置 lz4-java 1.8.0）。
 - 编译依赖：`compileOnly 'org.spigotmc:spigot-api:1.20.1-R0.1-SNAPSHOT'`（仓库：`https://hub.spigotmc.org/nexus/content/repositories/snapshots/`、PaperMC、Maven Central）；`compileOnly org.jetbrains:annotations:24.1.0`；测试 junit 4.13.2。
 - 首次构建需要联网下载 Gradle 发行版与依赖（网络受限时可配置镜像/代理）。
-- 测试（39 项）：
+- 测试（41 项）：
   - `WireTest`（5）：VarInt、基础类型、UTF 与 `FriendlyByteBuf` 一致、字节数组、截断/超限校验；
   - `ProtocolTest`（11）：sync_request/response/progress/server_installed 布局、分片边界、畸形包拒绝、客户端能力键识别等；
   - `ConversionTest`（2）：真实 `.mca`（`src/test/resources/r.0.0.mca`）转换到 Xaero zip、空区域处理；
+  - `HeightmapFallbackTest`（2）：NBT `WORLD_SURFACE` 过期（旧湖底高度）时按实际 section 方块扫描出水面与完整水叠加层；无 `Heightmaps` 时结果一致；
   - `MapSyncerInteropTest`（7）：与 MapSyncer v1.0.5 客户端 WireCodec 的互操作测试；
   - `AdaptivePolicyTest`（4）：TPS/MSPT 分档、并发/间隔、ack RTT 调速与高延迟判定；
   - `BlockLookupTest`（10）：方块分类规则（树叶/建筑/不可见/透明叠加/水/雪/水生植物/`packed_ice`/旧名 `grass`/未知方块默认等）。
@@ -217,7 +219,7 @@ src/main/java/com/mapsyncer/         转换核心（MapSyncer libs/core 副本�
   mca/McaReader.java                 .mca 表头/区块读取与 gzip/zlib/LZ4 解压
   mca/convert/...                    扫描、像素处理、群系填充、叠加层、Xaero 二进制写出
   nbt/..., util/..., server/XaeroWriter.java
-src/test/java/                       39 项测试；含 MapSyncer 协议测试辅助类与最小 FriendlyByteBuf
+src/test/java/                       41 项测试；含 MapSyncer 协议测试辅助类与最小 FriendlyByteBuf
 src/main/resources/plugin.yml        Bukkit 插件描述（api-version 1.20）
 src/main/resources/config.yml        默认配置与注释
 ```
@@ -272,4 +274,4 @@ plugins/XaeroMapSync/
 
 ## English summary
 
-**XaeroMapSync** is a Paper/Spigot server plugin that converts existing `.mca` regions into Xaero map region zips (legacy format 6.8, readable by Xaero's World Map 1.40.11+) and streams them on demand to clients running [MapSyncer](https://github.com/RuoChennn/MapSyncer-for-XaeroWorldmap) v1.0.5 (world map / minimap). One Java 17 jar targets written support for MC 1.20.x / 1.21.x / 26.x servers (tested on Paper 1.20.1, 1.21.1, 1.21.11, 26.4.1). Features: player-centred outward expansion, TPS/MSPT and ack-RTT adaptive throttling, legacy polluted-region repair, update cooldown, multi-dimension support, no chunk generation. **Contains AI-generated content; self-tested with no known issues; bug reports are always welcome.** Licensed under LGPL-3.0-only; conversion core adapted from MapSyncer (see NOTICE).
+**XaeroMapSync** is a Paper/Spigot server plugin that converts existing `.mca` regions into Xaero map region zips (legacy format 6.8, readable by Xaero's World Map 1.40.11+) and streams them on demand to clients running [MapSyncer](https://github.com/RuoChennn/MapSyncer-for-XaeroWorldmap) v1.0.5 (world map / minimap). One Java 17 jar targets written support for MC 1.20.x / 1.21.x / 26.x servers (tested on Paper 1.20.1, 1.21.1, 1.21.11, 26.4.1). Features: player-centred outward expansion, TPS/MSPT and ack-RTT adaptive throttling, legacy polluted-region repair, update cooldown, multi-dimension support, no chunk generation. Surface heights are derived from actual chunk sections, so stale NBT `Heightmaps` (for example after WorldEdit terrain changes) cannot hide water or buildings. **Contains AI-generated content; self-tested with no known issues; bug reports are always welcome.** Licensed under LGPL-3.0-only; conversion core adapted from MapSyncer (see NOTICE).

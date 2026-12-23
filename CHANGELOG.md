@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.4.2
+
+- **修复高度图过期导致漏画水/建筑**：转换器不再信任区块 NBT 里的 `Heightmaps.WORLD_SURFACE`，改为始终按实际 `sections` 方块扫描重新计算高度图（最高非空气方块 Y + 1，与原版语义一致），再用它确定扫描起点、光照天空访问与群系采样高度。原先用 WorldEdit 等工具修改 `block_states` 却没有重算 `Heightmaps` 时（例如填湖后 `WORLD_SURFACE` 仍停在旧湖底高度），转换会从旧湖底开始扫描，直接显示湖底而漏掉上方的水；现在湖泊、建筑等高于旧高度图的内容都会正常渲染。
+- 仅当区块完全没有 `sections` 数据（旧格式/特殊数据）时才回退到 NBT 高度图。
+- 新增 `HeightmapFallbackTest` 回归测试（2 项）：构造 `WORLD_SURFACE` 过期（湖底高度）但实际方块为水+湖底的区块，验证高度图忽略过期值、扫描得到水面顶层与完整水叠加层；以及无 `Heightmaps` 时结果一致。测试总数 39 → 41。
+
 ## 1.4.1
 
 - **与 XaeroTracker 共存**：`world-id: 0` 自动模式现在优先读取已启用 XaeroTracker 的 `plugins/XaeroTracker/config.yml` 中的 `level-id`（当其 `should-send-level-id: true` 时），让 MapSyncer 下发的 `server_installed.worldId` 与 XaeroTracker 发给 Xaero 客户端的服务器 level ID 一致，避免两个插件指向不同的 `mw$<id>` 地图目录。也可用 `world-id: <id>` 手动指定。
