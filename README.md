@@ -146,7 +146,7 @@ Xaero's World Map / 小地图显示服务器地图
 | `auto-sync-interval-minutes` | `5` | `SCHEDULED` 模式下客户端进服同步提示间隔（分钟）。 |
 | `incremental-update-interval-ticks` | `1200` | `TICK` 模式下客户端在线同步周期（ticks；1200 = 60 秒）。 |
 | `incremental-update-cooldown-seconds` | `300` | 同一区域两次增量发送的最小间隔（秒）；0=关闭。降低客户端 Xaero 缓存写入竞争概率；首次发送/旧图修复不受限。 |
-| `server-version` | 插件版本（`1.4.3`） | 通过 `server_installed` 发给客户端的版本字符串。 |
+| `server-version` | 插件版本（`1.4.4`） | 通过 `server_installed` 发给客户端的版本字符串。 |
 
 ### 与 XaeroTracker / Xaero Map Spigot 等服务端支持插件共存
 
@@ -160,7 +160,7 @@ Xaero's World Map / 小地图显示服务器地图
 
 ## 实测记录（2026-12-22 ~ 2026-12-23）
 
-测试环境：独立 Paper 测试服（与新世界），插件 1.4.0（Spigot API 1.20.1 编译，Java 17 字节码），对应 JDK；通过 RCON 执行命令并检查日志与缓存输出。1.4.1 仅新增 `world-id` 自动对齐逻辑；1.4.2 修复 NBT 高度图过期时的扫描起点问题（改为按实际 `sections` 重算高度图）；1.4.3 修复 26.4 方块级 `biomes` 误按 quart 读取导致的群系边界错误，已构建并通过 43 项单元测试。
+测试环境：独立 Paper 测试服（与新世界），插件 1.4.0（Spigot API 1.20.1 编译，Java 17 字节码），对应 JDK；通过 RCON 执行命令并检查日志与缓存输出。1.4.1 仅新增 `world-id` 自动对齐逻辑；1.4.2 修复 NBT 高度图过期时的扫描起点问题（改为按实际 `sections` 重算高度图）；1.4.3 修复 26.4 方块级 `biomes` 误按 quart 读取导致的群系边界错误；1.4.4 跳过区块中未使用的超大 `PostProcessing` 列表，修复整区转换失败，已构建并通过 44 项单元测试。
 
 | 服务端 | Java | 结果 |
 | --- | --- | --- |
@@ -181,18 +181,19 @@ Xaero's World Map / 小地图显示服务器地图
 
 ```bash
 ./gradlew build          # Windows: gradlew.bat build
-./gradlew test           # 运行 43 项测试
+./gradlew test           # 运行 44 项测试
 ```
 
 - 产物：`build/libs/XaeroMapSync-<version>.jar`（shadow 打包，内置 lz4-java 1.8.0）。
 - 编译依赖：`compileOnly 'org.spigotmc:spigot-api:1.20.1-R0.1-SNAPSHOT'`（仓库：`https://hub.spigotmc.org/nexus/content/repositories/snapshots/`、PaperMC、Maven Central）；`compileOnly org.jetbrains:annotations:24.1.0`；测试 junit 4.13.2。
 - 首次构建需要联网下载 Gradle 发行版与依赖（网络受限时可配置镜像/代理）。
-- 测试（43 项）：
+- 测试（44 项）：
   - `WireTest`（5）：VarInt、基础类型、UTF 与 `FriendlyByteBuf` 一致、字节数组、截断/超限校验；
   - `ProtocolTest`（11）：sync_request/response/progress/server_installed 布局、分片边界、畸形包拒绝、客户端能力键识别等；
   - `ConversionTest`（2）：真实 `.mca`（`src/test/resources/r.0.0.mca`）转换到 Xaero zip、空区域处理；
   - `HeightmapFallbackTest`（2）：NBT `WORLD_SURFACE` 过期（旧湖底高度）时按实际 section 方块扫描出水面与完整水叠加层；无 `Heightmaps` 时结果一致；
   - `BiomeResolutionTest`（2）：26.4 方块级（4096 项）`biomes` 按方块索引读取；旧版 64 项 quart 格式保持 quart 索引；
+  - `NbtLargePostProcessingTest`（1）：区块 `PostProcessing` 超过 100,000 项时被跳过且不影响解析；通用列表上限仍生效；
   - `MapSyncerInteropTest`（7）：与 MapSyncer v1.0.5 客户端 WireCodec 的互操作测试；
   - `AdaptivePolicyTest`（4）：TPS/MSPT 分档、并发/间隔、ack RTT 调速与高延迟判定；
   - `BlockLookupTest`（10）：方块分类规则（树叶/建筑/不可见/透明叠加/水/雪/水生植物/`packed_ice`/旧名 `grass`/未知方块默认等）。
@@ -221,7 +222,7 @@ src/main/java/com/mapsyncer/         转换核心（MapSyncer libs/core 副本�
   mca/McaReader.java                 .mca 表头/区块读取与 gzip/zlib/LZ4 解压
   mca/convert/...                    扫描、像素处理、群系填充、叠加层、Xaero 二进制写出
   nbt/..., util/..., server/XaeroWriter.java
-src/test/java/                       43 项测试；含 MapSyncer 协议测试辅助类与最小 FriendlyByteBuf
+src/test/java/                       44 项测试；含 MapSyncer 协议测试辅助类与最小 FriendlyByteBuf
 src/main/resources/plugin.yml        Bukkit 插件描述（api-version 1.20）
 src/main/resources/config.yml        默认配置与注释
 ```

@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * NBT读取器 - 零依赖实现
@@ -48,10 +49,19 @@ public class NbtReader implements AutoCloseable {
      */
     private static final int MAX_LIST_SIZE = 100_000;
 
+    /** 跳过未使用的 NBT 子树时的列表元素上限（仅用于跳过，不构造标签对象） */
+    private static final int MAX_SKIP_LIST_SIZE = 10_000_000;
+
+    /** 跳过未使用的 NBT 子树时的字节上限，防止异常数据无限读取 */
+    private static final long MAX_SKIP_BYTES = 64L * 1024 * 1024;
+
     private static final int MAX_CONTAINER_DEPTH = 64;
 
     /** 数据输入流，用于读取二进制NBT数据 */
     private final DataInputStream in;
+
+    /** 根 Compound 中允许直接跳过（不解析）的子标签名 */
+    private final Set<String> skipRootTags;
 
     /**
      * 构造NBT读取器
@@ -59,7 +69,21 @@ public class NbtReader implements AutoCloseable {
      * @param in 输入流，包含NBT格式的二进制数据
      */
     public NbtReader(InputStream in) {
+        this(in, Set.of());
+    }
+
+    /**
+     * 构造NBT读取器，并指定根 Compound 中直接跳过的子标签。
+     *
+     * <p>用于跳过区块里体积很大但转换器完全不使用的数据（如 PostProcessing
+     * 光照后处理列表），避免触发列表长度限制或浪费内存。</p>
+     *
+     * @param in 输入流，包含NBT格式的二进制数据
+     * @param skipRootTags 根 Compound 中读取时直接跳过的子标签名
+     */
+    public NbtReader(InputStream in, Set<String> skipRootTags) {
         this.in = new DataInputStream(in);
+        this.skipRootTags = skipRootTags == null ? Set.of() : skipRootTags;
     }
 
     /**
@@ -260,9 +284,116 @@ public class NbtReader implements AutoCloseable {
                 break;
             }
             String childName = in.readUTF();
+            if (depth == 1 && skipRootTags.contains(childName)) {
+                skipPayload(type, depth + 1);
+                continue;
+            }
             children.put(childName, readPayload(type, childName, depth + 1));
         }
         return new Tag.Compound(name, children);
+    }
+
+    /**
+     * 跳过指定类型标签的内容（不创建标签对象），格式与 {@link #readPayload} 对称。
+     */
+    private void skipPayload(byte type, int depth) throws IOException {
+        checkDepth(depth);
+        switch (type) {
+            case Tag.TAG_END:
+                return;
+            case Tag.TAG_BYTE:
+                in.skipNBytes(1);
+                return;
+            case Tag.TAG_SHORT:
+                in.skipNBytes(2);
+                return;
+            case Tag.TAG_INT:
+                in.skipNBytes(4);
+                return;
+            case Tag.TAG_LONG:
+                in.skipNBytes(8);
+                return;
+            case Tag.TAG_FLOAT:
+                in.skipNBytes(4);
+                return;
+            case Tag.TAG_DOUBLE:
+                in.skipNBytes(8);
+                return;
+            case Tag.TAG_BYTE_ARRAY: {
+                int length = in.readInt();
+                checkSkipCount(length, 1);
+                in.skipNBytes(length);
+                return;
+            }
+            case Tag.TAG_STRING:
+                in.readUTF();
+                return;
+            case Tag.TAG_LIST: {
+                byte elementType = in.readByte();
+                int length = in.readInt();
+                if (length < 0 || length > MAX_SKIP_LIST_SIZE) {
+                    throw new IOException("跳过的List长度非法: " + length);
+                }
+                if (length == 0) {
+                    return;
+                }
+                if (elementType == Tag.TAG_END) {
+                    throw new IOException("List元素类型为TAG_End但长度不为0: " + length);
+                }
+                int fixedSize = fixedPayloadSize(elementType);
+                if (fixedSize > 0) {
+                    checkSkipCount(length, fixedSize);
+                    in.skipNBytes((long) length * fixedSize);
+                } else {
+                    for (int i = 0; i < length; i++) {
+                        skipPayload(elementType, depth + 1);
+                    }
+                }
+                return;
+            }
+            case Tag.TAG_COMPOUND: {
+                while (true) {
+                    byte childType = in.readByte();
+                    if (childType == Tag.TAG_END) {
+                        return;
+                    }
+                    in.readUTF();
+                    skipPayload(childType, depth + 1);
+                }
+            }
+            case Tag.TAG_INT_ARRAY: {
+                int length = in.readInt();
+                checkSkipCount(length, 4);
+                in.skipNBytes((long) length * 4);
+                return;
+            }
+            case Tag.TAG_LONG_ARRAY: {
+                int length = in.readInt();
+                checkSkipCount(length, 8);
+                in.skipNBytes((long) length * 8);
+                return;
+            }
+            default:
+                throw new IOException("未知NBT类型: " + type);
+        }
+    }
+
+    private static void checkSkipCount(int count, long unitSize) throws IOException {
+        if (count < 0 || (long) count * unitSize > MAX_SKIP_BYTES) {
+            throw new IOException("跳过的NBT数据过大: count=" + count + ", unit=" + unitSize);
+        }
+    }
+
+    private static int fixedPayloadSize(byte type) {
+        switch (type) {
+            case Tag.TAG_BYTE: return 1;
+            case Tag.TAG_SHORT: return 2;
+            case Tag.TAG_INT: return 4;
+            case Tag.TAG_LONG: return 8;
+            case Tag.TAG_FLOAT: return 4;
+            case Tag.TAG_DOUBLE: return 8;
+            default: return 0;
+        }
     }
 
     private static void checkDepth(int depth) throws IOException {

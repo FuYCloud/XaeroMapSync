@@ -8,6 +8,7 @@ import com.mapsyncer.nbt.Tag;
 import java.io.*;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.InflaterInputStream;
@@ -40,6 +41,11 @@ import net.jpountz.lz4.LZ4BlockInputStream;
 public class McaReader implements AutoCloseable {
 
     private static final Log LOGGER = Log.getLogger(McaReader.class);
+    /**
+     * 区块转换完全不使用的根标签：光照后处理列表在大型预生成/编辑区块中可能
+     * 超过 NbtReader 的通用列表上限（曾遇到 106,016 项），直接跳过内容。
+     */
+    private static final Set<String> SKIPPED_ROOT_TAGS = Set.of("PostProcessing");
     /**
      * 扇区大小常量（4KB）
      */
@@ -236,7 +242,7 @@ public class McaReader implements AutoCloseable {
         // 解压缩
 
         // 解析NBT
-        try (NbtReader reader = new NbtReader(new ByteArrayInputStream(nbtData))) {
+        try (NbtReader reader = new NbtReader(new ByteArrayInputStream(nbtData), SKIPPED_ROOT_TAGS)) {
             return reader.readDocument();
         }
     }

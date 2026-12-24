@@ -1,5 +1,11 @@
 # 更新日志
 
+## 1.4.4
+
+- **修复大区块 `PostProcessing` 列表导致整区转换失败**：部分预生成/编辑过的区块（实测 `r.-16.-16.mca` 的 chunk (4,25)）`PostProcessing` 光照后处理列表达到 106,016 项，超过 `NbtReader` 的 100,000 项通用上限，导致 `McaReader` 抛错、区域每 10 秒重试转换失败（日志：`NBT size limit exceeded: List '' length=106016, max=100000`、`Failed to convert region (-16, -16)`）。转换器完全不使用 `PostProcessing`，现在 `McaReader` 读取 NBT 时直接跳过该根标签子树，不再构造标签对象，也避免浪费内存；通用列表长度上限保留以防护异常数据。
+- 新增 `NbtLargePostProcessingTest`（1 项）：构造含 106,016 项 `PostProcessing` 的区块并验证 `McaReader` 正常读取、`ChunkDataParser` 正常解析，同时验证未跳过时通用列表上限仍生效。测试总数 43 → 44。
+- 其余转换/同步逻辑不变；实测问题区域 `r.-16.-16.mca` 离线转换成功。
+
 ## 1.4.3
 
 - **修复 26.4 群系（河流/海洋等）边界错误与锯齿**：26.4 起区块 section 的 `biomes` 是 16×16×16 方块级调色板（4096 项，索引 `(y<<4 | z)<<4 | x`），与旧版 4×4×4 quart（64 项）不同。此前转换器按 quart 索引读取 26.4 的 `biomes`，实际读到的是 section 底部一行的数据，被平铺到整个 section，导致群系边界呈规则的 4 格/区块级阶梯，与实际已加载区块的群系不符（河流、海洋交界尤其明显）。现在按数据长度自动识别两种格式：26.4 方块级精确按方块索引读取，旧版 1.20.x/1.21.x 仍按 quart 读取，与 Xaero 原生 `WorldDataReader` 的读取方式一致。
