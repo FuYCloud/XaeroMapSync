@@ -1,5 +1,13 @@
 # 更新日志
 
+## 1.4.5
+
+- **修复 waterlogged 隐形方块被跳过后水柱顶面降低 1 格的问题**：`PixelColumnProcessor` 扫描到 `FLAG_INVISIBLE` 方块（如 `minecraft:light`、`barrier`、玻璃等）时直接跳过，没有处理它的 waterlogged 流体。原生 Xaero 会先按 `FluidState` 为该 Y 层添加水 overlay；跳过会让水面凭空降 1 格。
+  - 实测主世界 `r.-18.-2.mca`（截图坐标 -8970, -708 附近）：海里放置了 60,861 个 `light[waterlogged=true]` 位于 y=62；修复前该水域地图 `topBlockY=61`、`height=54`、`water(op=7)`，雪盖冰面顶层 y=63（短方块有效高度 62），交界处出现 1 格高度错位/明暗边；修复后该列 `topBlockY=62`、`water(op=8)`，与雪盖冰面及普通水域一致。
+  - 现在 `PixelColumnProcessor` 遇到 waterlogged 的隐形方块时，先按水补一层 overlay 并更新顶层高度，再跳过隐形方块本身（与 Xaero 原生先处理流体、再跳过不可见方块的顺序一致）。
+- 新增 `WaterloggedInvisibleTest`（1 项）：构造 `light[waterlogged=true]`（y=62）+ 水 + 海床 与 雪盖冰面（y=63 snow / y=62 ice）两列，断言水柱顶层为 y=62 且包含 y=62 水 overlay、雪仍为表面顶层 y=63。测试总数 44 → 45。
+- 离线重转 `r.-18.-2.mca` 对比旧缓存：`nameDiff=0, heightDiff=0, lightDiff=0`，`topHDiff=60,658`、`overlayDiff=37,726`（均来自 waterlogged light 水层），`waterLost=0`；其余转换逻辑不变。
+
 ## 1.4.4
 
 - **修复大区块 `PostProcessing` 列表导致整区转换失败**：部分预生成/编辑过的区块（实测 `r.-16.-16.mca` 的 chunk (4,25)）`PostProcessing` 光照后处理列表达到 106,016 项，超过 `NbtReader` 的 100,000 项通用上限，导致 `McaReader` 抛错、区域每 10 秒重试转换失败（日志：`NBT size limit exceeded: List '' length=106016, max=100000`、`Failed to convert region (-16, -16)`）。转换器完全不使用 `PostProcessing`，现在 `McaReader` 读取 NBT 时直接跳过该根标签子树，不再构造标签对象，也避免浪费内存；通用列表长度上限保留以防护异常数据。

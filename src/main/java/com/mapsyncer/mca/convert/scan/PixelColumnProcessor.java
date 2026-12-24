@@ -157,6 +157,16 @@ public final class PixelColumnProcessor {
             }
 
             if ((flags & BlockPropertyLookup.FLAG_INVISIBLE) != 0) {
+                // 隐形方块（如 light/barrier/glass）也可能是 waterlogged 的。
+                // 原生 Xaero 先按流体状态处理水：waterlogged 隐形方块仍会在该 Y
+                // 贡献一层水 overlay；若直接跳过，会让水柱顶面凭空降低 1 格
+                // （例如 y=62 的 waterlogged light 被跳过后，水面被算到 y=61），
+                // 与旁边雪盖冰面/正常水面衔接时出现高度错位。
+                // 这里照原生语义补上水 overlay，再跳过该隐形方块本身。
+                if (state.isWaterlogged()) {
+                    addFluidOverlay(chunk, section, lx, ly, lz, worldY,
+                        XaeroBlockStateNbtWriter.WATER, overlays, ctx, pos, blockLookup);
+                }
                 continue;
             }
 
