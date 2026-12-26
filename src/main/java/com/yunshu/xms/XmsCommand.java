@@ -15,7 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
-/** /xms status | generate [world|all] [force] | reload */
+/** /xms status | generate [world|all] [force] | reload | resync <on|off|status> */
 public final class XmsCommand implements CommandExecutor, TabCompleter
 {
     private final XmsPlugin plugin;
@@ -61,7 +61,31 @@ public final class XmsCommand implements CommandExecutor, TabCompleter
             }
             return true;
         }
-        sender.sendMessage("[XaeroMapSync] Usage: /xms <status|generate [world|all] [force]|reload>");
+        if (args[0].equalsIgnoreCase("resync"))
+        {
+            String action = args.length >= 2 ? args[1].toLowerCase(Locale.ROOT) : "status";
+            if (action.equals("on") || action.equals("off"))
+            {
+                boolean enabled = action.equals("on");
+                this.plugin.setForceResync(enabled);
+                if (enabled)
+                {
+                    sender.sendMessage("[XaeroMapSync] Full client resync is ON: regions whose client hash differs will be re-sent regardless of client timestamps.");
+                    sender.sendMessage("[XaeroMapSync] Sync pace is still limited by expansion-batch-regions / incremental-update-interval-ticks; raise the batch or shorten the interval temporarily, then run /xms resync off when finished.");
+                }
+                else
+                {
+                    sender.sendMessage("[XaeroMapSync] Full client resync is OFF: client timestamps protect local maps again.");
+                }
+            }
+            else
+            {
+                sender.sendMessage("[XaeroMapSync] Full client resync is " + (this.plugin.isForceResync() ? "ON" : "OFF")
+                    + ". Usage: /xms resync <on|off|status>");
+            }
+            return true;
+        }
+        sender.sendMessage("[XaeroMapSync] Usage: /xms <status|generate [world|all] [force]|reload|resync <on|off|status>>");
         return true;
     }
 
@@ -107,6 +131,9 @@ public final class XmsCommand implements CommandExecutor, TabCompleter
             + cfg.autoSyncIntervalMinutes + " min | periodic sync: " + cfg.incrementalUpdateIntervalTicks + " ticks"
             + " | ack flow control: " + cfg.useRegionAck
             + " | speed limit: " + cfg.syncSpeedLimitKbps + " KiB/s (adaptive by ack RTT)");
+        lines.add("  full client resync: " + (this.plugin.isForceResync()
+            ? "ON (hash mismatch overrides client timestamps)"
+            : "OFF (client timestamps protect local maps)"));
         int listeners = 0;
         StringBuilder names = new StringBuilder();
         for (Player player : this.plugin.getServer().getOnlinePlayers())
@@ -128,7 +155,11 @@ public final class XmsCommand implements CommandExecutor, TabCompleter
     {
         if (args.length == 1)
         {
-            return filter(Arrays.asList("status", "generate", "reload"), args[0]);
+            return filter(Arrays.asList("status", "generate", "reload", "resync"), args[0]);
+        }
+        if (args.length == 2 && args[0].equalsIgnoreCase("resync"))
+        {
+            return filter(Arrays.asList("on", "off", "status"), args[1]);
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("generate"))
         {

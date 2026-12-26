@@ -5,6 +5,7 @@ import com.mapsyncer.util.Log;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.RandomAccessFile;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.zip.CRC32;
@@ -100,11 +101,34 @@ public final class HashUtils {
 
     /** 校验磁盘上的 region zip 是否完整。 */
     public static boolean isValidRegionZip(Path filePath) {
-        if (filePath == null || !Files.exists(filePath)) {
+        if (filePath == null || !Files.isRegularFile(filePath)) {
             return false;
         }
-        try {
-            return isValidRegionZip(Files.readAllBytes(filePath));
+        try (RandomAccessFile file = new RandomAccessFile(filePath.toFile(), "r")) {
+            long size = file.length();
+            if (size < 22L) {
+                return false;
+            }
+            byte[] head = new byte[4];
+            file.readFully(head);
+            if (head[0] != 0x50 || head[1] != 0x4B || head[2] != 0x03 || head[3] != 0x04) {
+                return false;
+            }
+            // EOCD 记录一定在文件最后 65557 字节内（22 字节 EOCD + 最多 65535 字节注释）
+            int window = (int) Math.min(size, 65557L);
+            byte[] tail = new byte[window];
+            file.seek(size - window);
+            file.readFully(tail);
+            if (tail[window - 22] == 0x50 && tail[window - 21] == 0x4B
+                    && tail[window - 20] == 0x05 && tail[window - 19] == 0x06) {
+                return true;
+            }
+            for (int i = window - 23; i >= 0; i--) {
+                if (tail[i] == 0x50 && tail[i + 1] == 0x4B && tail[i + 2] == 0x05 && tail[i + 3] == 0x06) {
+                    return true;
+                }
+            }
+            return false;
         } catch (IOException e) {
             LOGGER.warn("Failed to read zip for validation: {}", filePath, e);
             return false;

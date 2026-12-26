@@ -1,5 +1,14 @@
 # 更新日志
 
+## 1.5.0
+
+- **全量客户端地图校对（`/xms resync <on|off|status>`）**：解决服务端 `/xms generate ... force` 重转后，老客户端因“客户端时间戳 >= 源 .mca 时间”被判定为最新、永远收不到重转结果的问题。
+  - 开启后，hash 成为唯一同步依据：客户端上报 hash 与服务端缓存一致则跳过，不一致则一律重发（无视客户端时间戳保护，也无需把区域写入 legacy 列表）。客户端收到并写入后本地 hash 随之更新，后续同步自动跳过，不会重复发送。
+  - 开关状态保存在插件数据目录的 `force-resync.txt`，重启后保持，直到管理员执行 `/xms resync off` 关闭；离线玩家上线后按同一规则补发。
+  - 同步节奏仍受 `expansion-batch-regions` / `expansion-batch-kib` / `incremental-update-interval-ticks` 与自适应节流限制；全量校对期间可临时增大批量、缩短周期，完成后关闭并恢复原设置。
+  - `/xms status` 增加 `full client resync: ON/OFF` 行。
+- `HashUtils.isValidRegionZip(Path)` 改为流式校验：只读 ZIP 头 4 字节与末尾最多 64 KiB 查找 EOCD，不再把整个 zip 读入内存；客户端每次同步扫描大量 region 文件时显著降低内存分配与磁盘读取。合法 ZIP 的判定结果不变，畸形文件判定更严格。
+
 ## 1.4.5
 
 - **修复 waterlogged 隐形方块被跳过后水柱顶面降低 1 格的问题**：`PixelColumnProcessor` 扫描到 `FLAG_INVISIBLE` 方块（如 `minecraft:light`、`barrier`、玻璃等）时直接跳过，没有处理它的 waterlogged 流体。原生 Xaero 会先按 `FluidState` 为该 Y 层添加水 overlay；跳过会让水面凭空降 1 格。

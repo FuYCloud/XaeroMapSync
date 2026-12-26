@@ -150,6 +150,11 @@ public final class SyncService
     private final Map<UUID, Session> sessions = new ConcurrentHashMap<>();
     /** Region key -> time this server process last actually sent the region (for update cooldown). */
     private final Map<String, Long> lastSentMillis = new ConcurrentHashMap<>();
+    /**
+     * When true, a mismatch between the server cache hash and the client-reported hash always
+     * wins over the client's timestamp protection. Used for a full client-map resync.
+     */
+    private volatile boolean forceResync = false;
     private final ExecutorService workers = Executors.newCachedThreadPool(r -> {
         Thread thread = new Thread(r, "xms-sync");
         thread.setDaemon(true);
@@ -160,6 +165,16 @@ public final class SyncService
     {
         this.plugin = plugin;
         this.cache = cache;
+    }
+
+    public boolean isForceResync()
+    {
+        return this.forceResync;
+    }
+
+    public void setForceResync(boolean forceResync)
+    {
+        this.forceResync = forceResync;
     }
 
     // ------------------------------------------------------------------ events (main thread)
@@ -830,6 +845,9 @@ public final class SyncService
         String clientHash = clientMeta.hash();
         if (!HashUtils.isValidHash(clientHash)) return true;
         if (serverHash.equals(clientHash)) return false;
+        // Full resync mode: send whenever the hashes differ, even if the client's recorded
+        // timestamp is newer (the client may have its own or an older server-derived copy).
+        if (this.forceResync) return true;
         // Regions that the old converter had touched must be replaced by the corrected version
         // whenever the client's copy differs, regardless of its timestamp or exact old hash.
         if (this.cache.isLegacyRegion(region.xaeroDir(), region.regionX(), region.regionZ())) return true;
@@ -858,6 +876,7 @@ public final class SyncService
         if (!HashUtils.isValidHash(known.hash())) return false;
         String hash = this.cache.cachedHash(region.zip());
         if (hash != null && hash.equals(known.hash())) return true;
+        if (this.forceResync) return false;
         if (this.cache.isLegacyRegion(region.xaeroDir(), region.regionX(), region.regionZ())) return false;
         if (this.cache.isLegacyClientHash(known.hash())) return false;
         return known.timestampSeconds() >= region.timestampSeconds();

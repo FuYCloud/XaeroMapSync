@@ -3,6 +3,11 @@ package com.yunshu.xms;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.plugin.java.JavaPlugin;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 /**
  * XaeroMapSync - serves server-side world map regions to clients running the
  * MapSyncer mod for Xaero's World Map (Fabric/NeoForge/Forge).
@@ -13,6 +18,7 @@ import org.bukkit.plugin.java.JavaPlugin;
  */
 public final class XmsPlugin extends JavaPlugin
 {
+    private static final String FORCE_RESYNC_FILE = "force-resync.txt";
     private volatile Config xmsConfig;
     private MapCacheService cache;
     private SyncService sync;
@@ -25,6 +31,7 @@ public final class XmsPlugin extends JavaPlugin
         this.xmsConfig = Config.load(this);
         this.cache = new MapCacheService(this);
         this.sync = new SyncService(this, this.cache);
+        this.loadForceResyncState();
 
         var messenger = this.getServer().getMessenger();
         messenger.registerOutgoingPluginChannel(this, Protocol.CH_SYNC_RESPONSE);
@@ -114,6 +121,48 @@ public final class XmsPlugin extends JavaPlugin
     public SyncService sync()
     {
         return this.sync;
+    }
+
+    public boolean isForceResync()
+    {
+        return this.sync != null && this.sync.isForceResync();
+    }
+
+    /**
+     * Toggle full client-map resync mode. The state is persisted with a marker file so a
+     * running resync survives a server restart until the admin turns it off again.
+     */
+    public synchronized void setForceResync(boolean enabled)
+    {
+        if (this.sync != null) this.sync.setForceResync(enabled);
+        Path marker = this.getDataFolder().toPath().resolve(FORCE_RESYNC_FILE);
+        try
+        {
+            if (enabled)
+            {
+                Files.createDirectories(this.getDataFolder().toPath());
+                Files.writeString(marker, "enabled\n", StandardCharsets.UTF_8);
+            }
+            else
+            {
+                Files.deleteIfExists(marker);
+            }
+        }
+        catch (IOException e)
+        {
+            this.getLogger().warning("Unable to persist force-resync state: " + e.getMessage());
+        }
+    }
+
+    private void loadForceResyncState()
+    {
+        Path marker = this.getDataFolder().toPath().resolve(FORCE_RESYNC_FILE);
+        boolean enabled = Files.isRegularFile(marker);
+        if (this.sync != null) this.sync.setForceResync(enabled);
+        if (enabled)
+        {
+            this.getLogger().info("Force client resync is ON: client hash mismatches ignore timestamps until /xms resync off.");
+        }
     }
 
     /** /xms reload: re-read config.yml and rediscover worlds/region folders. */
